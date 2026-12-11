@@ -29,7 +29,9 @@ static bsp::CanBridge* receive = nullptr;
 void RM_RTOS_Init(void) {
   print_use_uart(&huart1);
   can = new bsp::CAN(&hcan2, false);
+  // 也可改用下面的 CAN1 配置。
   // can = new bsp::CAN(&hcan1, true);
+  // 本端接收 0x20B、发送 0x20A，与发送端的配置相对应。
   receive = new bsp::CanBridge(can, 0x20B, 0x20A);
 }
 
@@ -39,6 +41,7 @@ void RM_RTOS_Default_Task(const void* arguments) {
   while (true) {
     set_cursor(0, 0);
     clear_screen();
+    // 接收回调会更新这些属性；这里只读取最近一次保存的值，不主动发送查询。
     print("vx: %f, vy: %f\r\n", receive->vx, receive->vy);
     osDelay(100);
   }

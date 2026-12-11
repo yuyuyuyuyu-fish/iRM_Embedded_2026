@@ -19,67 +19,67 @@
  ****************************************************************************/
 
 /**
- * @brief CAN (Classic CAN) example for DM_MC_02 board
+ * @brief DM_MC_02 开发板的经典 CAN 通信示例
  * 
- * This example demonstrates CAN communication using the FDCAN peripheral
- * in Classic CAN mode (not FD mode). This provides compatibility with
- * standard CAN 2.0 devices at 1 Mbps.
+ * 本示例使用 FDCAN 外设的经典 CAN 模式，与 CAN 2.0 设备通信。
+ * 原示例目标波特率为 1 Mbit/s，实际值须结合外设内核时钟和位时序配置确认。
  * 
- * Hardware setup:
- * - FDCAN1: PD0 (RX), PD1 (TX) - CAN1 interface
- * - FDCAN2: PB5 (RX), PB6 (TX) - CAN2 interface  
- * - FDCAN3: PD12 (RX), PD13 (TX) - CAN3 interface
+ * 本示例开发板的硬件连接：
+ * - FDCAN1：PD0 接收、PD1 发送，对应 CAN1 接口
+ * - FDCAN2：PB5 接收、PB6 发送，对应 CAN2 接口
+ * - FDCAN3：PD12 接收、PD13 发送，对应 CAN3 接口
  * 
- * The example:
- * 1. Sends a counter message every 500ms on CAN ID 0x100
- * 2. Receives messages on CAN ID 0x200 and prints the data
+ * 示例行为：
+ * 1. 周期性向 CAN ID 0x100 发送计数值，循环末尾延时 500 ms
+ * 2. 接收 CAN ID 0x200 的报文，并打印数据
  * 
- * To test: Connect FDCAN1 to another CAN device or use a CAN analyzer
+ * 测试时，将 FDCAN1 对应的 CAN 接口连接到其他节点或 CAN 分析仪。
  * 
- * NOTE: Make sure CubeMX FDCAN is configured for Classic CAN at 1 Mbps:
- *   - Nominal Prescaler: 4
- *   - Nominal TimeSeg1: 7
- *   - Nominal TimeSeg2: 2
- *   - Nominal SyncJumpWidth: 1
+ * 原注释提供的 CubeMX 经典 CAN 位时序参考参数：
+ *   - 标称预分频 Nominal Prescaler：4
+ *   - 标称时间段 1 Nominal TimeSeg1：7
+ *   - 标称时间段 2 Nominal TimeSeg2：2
+ *   - 标称同步跳转宽度 Nominal SyncJumpWidth：1
+ * 译注：这些参数与具体内核时钟配套，不能直接当作任意开发板的 1 Mbit/s 配置。
  */
 
 #include "main.h"
 #include "bsp_print.h"
-#include "bsp_can_bridge.h"  // This includes FDCAN with CAN alias for MC02
+#include "bsp_can_bridge.h"  // 在 MC02 配置下包含 FDCAN 封装，并提供 CAN 类型别名
 #include "cmsis_os.h"
 #include <cstring>
 
-#define CAN_TX_ID 0x100  // ID for transmitting
-#define CAN_RX_ID 0x200  // ID for receiving
+#define CAN_TX_ID 0x100  // 发送报文 ID
+#define CAN_RX_ID 0x200  // 接收报文 ID
 
 static bsp::CAN* can1 = nullptr;
 static volatile uint32_t rx_count = 0;
-// Place rx_data in AXI SRAM to avoid cache issues
+// 将接收数据缓冲区放入 AXI SRAM 的 .RAM_D1 段。
 __attribute__((section(".RAM_D1"))) static uint8_t rx_data[8] = {0};
 
 /**
- * @brief CAN receive callback - called from interrupt context
+ * @brief CAN 接收回调，在中断上下文中执行
  */
 void CAN_RxCallback(const uint8_t data[], void* args) {
   UNUSED(args);
-  // Copy received data - use memcpy for safety
+  // 将收到的 8 字节复制到示例自己的缓冲区，再累计接收次数。
   memcpy((void*)rx_data, data, 8);
   rx_count++;
 }
 
 void RM_RTOS_Init(void) {
-  // Use UART7 for debug output (PE7=RX, PE8=TX)
+  // 使用 UART7 输出调试信息，PE7 为接收引脚，PE8 为发送引脚。
   print_use_uart(&huart7);
   
-  // Initialize FDCAN1 in Classic CAN mode
-  // On DM_MC_02, bsp::CAN is aliased to bsp::FDCAN
-  can1 = new bsp::CAN(&hfdcan1, 0);  // filter_id = 0
+  // 初始化经典 CAN 模式下的 FDCAN1。
+  // 在 DM_MC_02 的编译配置下，bsp::CAN 是 bsp::FDCAN 的类型别名。
+  can1 = new bsp::CAN(&hfdcan1, 0);  // 使用索引为 0 的过滤器
   
-  // Register callback for receiving messages with ID 0x200
+  // 为 ID 0x200 注册接收回调；该示例不需要附加参数，因此传 nullptr。
   can1->RegisterRxCallback(CAN_RX_ID, CAN_RxCallback, nullptr);
 }
 
-// Debug variables from bsp_fdcan.cc
+// 引用 bsp_fdcan.cc 中定义的调试观察量。
 extern volatile uint32_t fdcan_debug_fill_level;
 extern volatile uint32_t fdcan_debug_hal_status;
 extern volatile uint32_t fdcan_debug_identifier;
@@ -93,7 +93,7 @@ void RM_RTOS_Default_Task(const void* args) {
   uint32_t counter = 0;
   uint32_t last_rx_count = 0;
   
-  // Check actual FDCAN clock frequency
+  // 查询实际的 FDCAN 外设内核时钟频率。
   uint32_t fdcan_clk = HAL_RCCEx_GetPeriphCLKFreq(RCC_PERIPHCLK_FDCAN);
   print("=== Clock Info ===\r\n");
   print("FDCAN Clock: %lu Hz (%lu MHz)\r\n", fdcan_clk, fdcan_clk / 1000000);
@@ -104,7 +104,7 @@ void RM_RTOS_Default_Task(const void* args) {
   print("TX ID: 0x%03X, RX ID: 0x%03X\r\n", CAN_TX_ID, CAN_RX_ID);
   print("Baud rate: 1 Mbps, Normal Mode\r\n\r\n");
   
-  // Read FDCAN Protocol Status Register to check for errors
+  // 读取 FDCAN 协议状态寄存器 PSR，查看活动状态和错误状态。
   print("=== FDCAN1 Status ===\r\n");
   uint32_t psr = hfdcan1.Instance->PSR;
   print("PSR=0x%08lX\r\n", psr);
@@ -116,15 +116,15 @@ void RM_RTOS_Default_Task(const void* args) {
   print("  RESI=%lu, RBRS=%lu, RFDF=%lu\r\n", 
         (psr >> 11) & 0x1, (psr >> 12) & 0x1, (psr >> 13) & 0x1);
   
-  // Error counters
+  // 读取错误计数寄存器 ECR。
   uint32_t ecr = hfdcan1.Instance->ECR;
   print("ECR=0x%08lX (TEC=%lu, REC=%lu)\r\n", ecr, ecr & 0xFF, (ecr >> 8) & 0x7F);
   
-  // Check GPIO configuration for PD0 and PD1
-  // MODER: 00=Input, 01=Output, 10=AF, 11=Analog
-  // AFRL/AFRH: AF number (should be 9 for FDCAN1)
+  // 检查 PD0、PD1 的 GPIO 配置。
+  // MODER：00 输入、01 输出、10 复用、11 模拟。
+  // AFRL/AFRH 保存复用功能编号，这两个引脚用于 FDCAN1 时应选择 AF9。
   uint32_t moder = GPIOD->MODER;
-  uint32_t afrl = GPIOD->AFR[0];  // AFR[0] covers pins 0-7
+  uint32_t afrl = GPIOD->AFR[0];  // AFR[0] 对应引脚 0 至 7
   print("GPIO Config:\r\n");
   print("  MODER=0x%08lX\r\n", moder);
   print("  PD0 mode=%lu (2=AF), PD1 mode=%lu (2=AF)\r\n", 
@@ -133,33 +133,33 @@ void RM_RTOS_Default_Task(const void* args) {
   print("  PD0 AF=%lu (9=FDCAN1), PD1 AF=%lu (9=FDCAN1)\r\n",
         (afrl >> 0) & 0xF, (afrl >> 4) & 0xF);
   
-  // Check GPIO state
+  // 查看 GPIO 引脚当前的逻辑电平。
   print("GPIO State: PD0(RX)=%d, PD1(TX)=%d\r\n",
         HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_0),
         HAL_GPIO_ReadPin(GPIOD, GPIO_PIN_1));
   print("=====================\r\n\r\n");
   
   while (true) {
-    // Prepare TX data: 8-byte counter
+    // 准备 8 字节发送数据：前 4 字节为计数器，后 4 字节为固定图案。
     tx_data[0] = (counter >> 0) & 0xFF;
     tx_data[1] = (counter >> 8) & 0xFF;
     tx_data[2] = (counter >> 16) & 0xFF;
     tx_data[3] = (counter >> 24) & 0xFF;
-    tx_data[4] = 0xAA;  // Pattern bytes
+    tx_data[4] = 0xAA;  // 固定图案字节
     tx_data[5] = 0x55;
     tx_data[6] = 0xAA;
     tx_data[7] = 0x55;
     
-    // Transmit CAN message
+    // 将报文提交到 CAN 发送队列。
     int ret = can1->Transmit(CAN_TX_ID, tx_data, 8);
     
-    // Wait a bit for transmission to complete
+    // 短暂延时，给控制器留出发送时间；延时本身不证明发送已成功完成。
     osDelay(10);
     
-    // Read PSR after transmission attempt
+    // 提交发送后再次读取协议状态和错误计数。
     psr = hfdcan1.Instance->PSR;
     ecr = hfdcan1.Instance->ECR;
-    uint32_t txfqs = hfdcan1.Instance->TXFQS;  // TX FIFO/Queue Status
+    uint32_t txfqs = hfdcan1.Instance->TXFQS;  // 发送 FIFO/队列状态寄存器
     
     if (ret > 0) {
       print("TX[0x%03X]: cnt=%lu\r\n", CAN_TX_ID, counter);
@@ -167,7 +167,7 @@ void RM_RTOS_Default_Task(const void* args) {
       print("TX failed! ret=%d\r\n", ret);
     }
     
-    // Show PSR after TX attempt - this is key!
+    // 打印提交发送后的 PSR，这是排查通信问题的重要观察点。
     print("  PSR: LEC=%lu ACT=%lu EP=%lu EW=%lu BO=%lu\r\n",
           (psr >> 0) & 0x7, (psr >> 3) & 0x3,
           (psr >> 5) & 0x1, (psr >> 6) & 0x1, (psr >> 7) & 0x1);
@@ -175,7 +175,7 @@ void RM_RTOS_Default_Task(const void* args) {
           ecr & 0xFF, (ecr >> 8) & 0x7F,
           txfqs, txfqs & 0x3F);
     
-    // Check if we received any messages
+    // 接收次数发生变化时，打印最近一次保存的报文数据。
     if (rx_count != last_rx_count) {
       print("RX[0x%03X]: %02X %02X %02X %02X %02X %02X %02X %02X (total=%lu)\r\n",
             CAN_RX_ID,

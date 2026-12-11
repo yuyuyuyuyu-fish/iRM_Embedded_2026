@@ -20,7 +20,7 @@
 
 project(example_can ASM C CXX)
 
-# DM_MC_02 CAN example using FDCAN in Classic CAN mode (1 Mbps)
+# DM_MC_02 的经典 CAN 示例，使用 FDCAN 外设，原示例目标波特率为 1 Mbit/s。
 irm_add_arm_executable(${PROJECT_NAME}_mc02
     TARGET DM_MC_02
     SOURCES main_mc02.cc)

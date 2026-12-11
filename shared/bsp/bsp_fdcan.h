@@ -30,81 +30,82 @@
 
 namespace bsp {
 
-/* FDCAN callback function pointer */
+/* FDCAN 接收回调类型：data 为收到的字节，args 为注册时保存的附加参数。 */
 typedef void (*fdcan_rx_callback_t)(const uint8_t data[], void* args);
 
 class FDCAN {
   public:
     /**
-     * @brief constructor for bsp FDCAN instance
+     * @brief 构造 BSP FDCAN 对象，配置过滤器、接收通知并启动外设
      *
-     * @param hfdcan      HAL FDCAN handle
-     * @param filter_id   filter bank ID (0-27)
+     * @param hfdcan      HAL FDCAN 外设句柄
+     * @param filter_id   本外设的标准帧过滤器索引，范围取决于芯片和已配置的过滤器数量
      */
     FDCAN(FDCAN_HandleTypeDef* hfdcan, uint32_t filter_id = 0);
 
     /**
-     * @brief check if it is associated with a given FDCAN handle
+     * @brief 判断当前对象是否绑定了指定的 HAL FDCAN 句柄
      *
-     * @param hfdcan  HAL FDCAN handle to be checked
+     * @param hfdcan  待检查的 HAL FDCAN 句柄
      *
-     * @return true if associated, otherwise false
+     * @return 句柄相同返回 true，否则返回 false
      */
     bool Uses(FDCAN_HandleTypeDef* hfdcan) {
       return hfdcan_ == hfdcan;
     }
 
     /**
-     * @brief register callback function for a specific ID on this FDCAN line
+     * @brief 为当前 FDCAN 总线上的指定接收 ID 注册回调
      *
-     * @param std_id    rx id
-     * @param callback  callback function
-     * @param args      argument passed into the callback function
+     * @param std_id    要匹配的标准帧接收 ID
+     * @param callback  收到匹配报文时执行的函数
+     * @param args      调用回调时原样传回的附加参数，可传入设备对象的 this 指针
      *
-     * @return return 0 if success, -1 if invalid std_id
+     * @return 注册成功返回 0，登记表已满返回 -1；当前实现不额外检查 std_id
      */
     int RegisterRxCallback(uint32_t std_id, fdcan_rx_callback_t callback, void* args = NULL);
 
     /**
-     * @brief transmit FDCAN messages
+     * @brief 通过 FDCAN 外设提交一帧经典 CAN 标准数据帧
      *
-     * @param id      tx id
-     * @param data[]  data bytes
-     * @param length  length of data, must be in (0, 8]
+     * @param id      发送报文的标准帧 ID
+     * @param data[]  待发送的数据字节
+     * @param length  数据长度，必须为 1 至 8 字节
      *
-     * @return  number of bytes transmitted, -1 if failed
+     * @return 成功入队返回数据字节数，长度非法或入队失败返回 -1
+     * @note 入队成功不代表电机已接收或执行命令；本函数不等待发送完成
      */
     int Transmit(uint16_t id, const uint8_t data[], uint32_t length);
 
     /**
-     * @brief callback wrapper called from IRQ context
+     * @brief 在中断上下文中取出一帧，并按 ID 调用已登记的接收回调
      *
-     * @note should not be called explicitly from the application side
+     * @note 由 HAL 回调链调用，应用层不应直接调用；用户回调也在此中断上下文中执行
      */
     void RxCallback();
 
     /**
-     * @brief static callback handler for HAL interrupt
+     * @brief HAL FDCAN 接收中断的静态转发入口
      *
-     * @param hfdcan      HAL FDCAN handle
-     * @param RxFifo0ITs  FIFO 0 interrupt flags
+     * @param hfdcan      产生中断的 HAL FDCAN 句柄
+     * @param RxFifo0ITs  FIFO0 中断标志位
      * 
-     * @note This is public to allow extern "C" HAL callback override
+     * @note 声明为 public，供类外的 extern "C" HAL 回调入口转发调用
      */
     static void RxFifo0Callback(FDCAN_HandleTypeDef* hfdcan, uint32_t RxFifo0ITs);
 
   private:
     void ConfigureFilter(uint32_t filter_id);
 
-    FDCAN_HandleTypeDef* hfdcan_;
+    FDCAN_HandleTypeDef* hfdcan_;  // 当前对象绑定的 HAL FDCAN 句柄
 
-    fdcan_rx_callback_t rx_callbacks_[MAX_FDCAN_DEVICES] = {0};
-    void* rx_args_[MAX_FDCAN_DEVICES] = {NULL};
+    fdcan_rx_callback_t rx_callbacks_[MAX_FDCAN_DEVICES] = {0};  // 按登记下标保存处理函数
+    void* rx_args_[MAX_FDCAN_DEVICES] = {NULL};  // 同一下标保存对象指针等附加参数
 
-    std::map<uint16_t, uint8_t> id_to_index_;
-    uint8_t callback_count_ = 0;
+    std::map<uint16_t, uint8_t> id_to_index_;  // 接收 ID -> 上面两个数组的登记下标
+    uint8_t callback_count_ = 0;  // 已登记数量
 
-    static std::map<FDCAN_HandleTypeDef*, FDCAN*> ptr_map;
+    static std::map<FDCAN_HandleTypeDef*, FDCAN*> ptr_map;  // HAL 外设句柄 -> FDCAN 包装对象
     static FDCAN* FindInstance(FDCAN_HandleTypeDef* hfdcan);
     static bool HandleExists(FDCAN_HandleTypeDef* hfdcan);
 };

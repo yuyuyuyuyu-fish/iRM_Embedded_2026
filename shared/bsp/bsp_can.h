@@ -30,70 +30,70 @@
 
 namespace bsp {
 
-/* can callback function pointer */
+/* CAN 接收回调类型：data 为收到的字节，args 为注册时保存的附加参数（例如对象指针）。 */
 typedef void (*can_rx_callback_t)(const uint8_t data[], void* args);
 
 class CAN {
   public:
     /**
-     * @brief constructor for bsp CAN instance
+     * @brief 构造 BSP CAN 对象，配置过滤器、接收中断并启动外设
      *
-     * @param hcan        HAL can handle
-     * @param is_master   true for CAN1, false for CAN2
+     * @param hcan        HAL CAN 外设句柄
+     * @param is_master   CAN1 传 true，CAN2 传 false，用于分配 bxCAN 过滤器组
      */
     CAN(CAN_HandleTypeDef* hcan, bool is_master = true);
     /**
-     * @brief check if it is associated with a given CAN handle
+     * @brief 判断当前对象是否绑定了指定的 HAL CAN 句柄
      *
-     * @param hcan  HAL can handle to be checked
+     * @param hcan  待检查的 HAL CAN 句柄
      *
-     * @return true if associated, otherwise false
+     * @return 句柄相同返回 true，否则返回 false
      */
     bool Uses(CAN_HandleTypeDef* hcan) {
       return hcan_ == hcan;
     }
 
     /**
-     * @brief register callback function for a specific ID on this CAN line
+     * @brief 为当前 CAN 总线上的指定接收 ID 注册回调
      *
-     * @param std_id    rx id
-     * @param callback  callback function
-     * @param args      argument passed into the callback function
+     * @param std_id    要匹配的标准帧接收 ID
+     * @param callback  收到匹配报文时执行的函数
+     * @param args      调用回调时原样传回的附加参数，可传入设备对象的 this 指针
      *
-     * @return return 0 if success, -1 if invalid std_id
+     * @return 注册成功返回 0，登记表已满返回 -1；当前实现不额外检查 std_id
      */
     int RegisterRxCallback(uint32_t std_id, can_rx_callback_t callback, void* args = NULL);
 
     /**
-     * @brief transmit can messages
+     * @brief 发送一帧经典 CAN 标准数据帧，并轮询等待发送请求完成
      *
-     * @param id      tx id
-     * @param data[]  data bytes
-     * @param length  length of data, must be in (0, 8]
+     * @param id      发送报文的标准帧 ID
+     * @param data[]  待发送的数据字节
+     * @param length  数据长度，接口约定为 1 至 8 字节
      *
-     * @return  number of bytes transmitted, -1 if failed
+     * @return 成功返回数据字节数，长度检查或提交发送失败时返回 -1
      */
     int Transmit(uint16_t id, const uint8_t data[], uint32_t length);
 
     /**
-     * @brief callback wrapper called from IRQ context
+     * @brief 在中断上下文中取出一帧，并按 ID 调用已登记的接收回调
      *
-     * @note should not be called explicitly form the application side
+     * @note 由 HAL 回调链调用，应用层不应直接调用；用户回调也在此中断上下文中执行
      */
     void RxCallback();
 
   private:
     void ConfigureFilter(bool is_master);
 
-    CAN_HandleTypeDef* hcan_;
+    CAN_HandleTypeDef* hcan_;  // 当前对象绑定的 HAL CAN 句柄
 
-    can_rx_callback_t rx_callbacks_[MAX_CAN_DEVICES] = {0};
-    void* rx_args_[MAX_CAN_DEVICES] = {NULL};
+    can_rx_callback_t rx_callbacks_[MAX_CAN_DEVICES] = {0};  // 按登记下标保存处理函数
+    void* rx_args_[MAX_CAN_DEVICES] = {NULL};  // 同一下标保存该函数对应的对象指针等参数
 
-    std::map<uint16_t, uint8_t> id_to_index_;
-    uint8_t callback_count_ = 0;
+    std::map<uint16_t, uint8_t> id_to_index_;  // 接收 ID -> 上面两个数组的登记下标
+    uint8_t callback_count_ = 0;  // 已登记数量
 
-    static std::map<CAN_HandleTypeDef*, CAN*> ptr_map;
+    static std::map<CAN_HandleTypeDef*, CAN*> ptr_map;  // HAL 外设句柄 -> CAN 包装对象
     static CAN* FindInstance(CAN_HandleTypeDef* hcan);
     static bool HandleExists(CAN_HandleTypeDef* hcan);
     static void RxFIFO0MessagePendingCallback(CAN_HandleTypeDef* hcan);

@@ -28,11 +28,11 @@ namespace bsp {
     std::map<CAN_HandleTypeDef*, CAN*> CAN::ptr_map;
 
     /**
-     * @brief find instantiated can line
+     * @brief 根据 HAL CAN 句柄查找已经创建的 CAN 包装对象
      *
-     * @param hcan  HAL can handle
+     * @param hcan  HAL CAN 外设句柄
      *
-     * @return can instance if found, otherwise NULL
+     * @return 找到时返回对象指针，否则返回 nullptr
      */
     CAN* CAN::FindInstance(CAN_HandleTypeDef* hcan) {
         const auto it = ptr_map.find(hcan);
@@ -42,20 +42,20 @@ namespace bsp {
     }
 
     /**
-     * @brief check if any associated CAN instance is instantiated or not
+     * @brief 检查指定 HAL CAN 句柄是否已经绑定了包装对象
      *
-     * @param hcan  HAL can handle
+     * @param hcan  HAL CAN 外设句柄
      *
-     * @return true if found, otherwise false
+     * @return 已绑定返回 true，否则返回 false
      */
     bool CAN::HandleExists(CAN_HandleTypeDef* hcan) {
         return FindInstance(hcan) != nullptr;
     }
 
     /**
-     * @brief callback handler for CAN rx feedback data
+     * @brief HAL 接收回调入口：先找到总线对象，再交给该对象处理报文
      *
-     * @param hcan  HAL can handle
+     * @param hcan  产生接收中断的 HAL CAN 句柄
      */
     void CAN::RxFIFO0MessagePendingCallback(CAN_HandleTypeDef* hcan) {
         CAN* can = FindInstance(hcan);
@@ -67,7 +67,7 @@ namespace bsp {
     CAN::CAN(CAN_HandleTypeDef* hcan, bool is_master): hcan_(hcan){
         RM_ASSERT_FALSE(HandleExists(hcan), "Repeated CAN initialization");
         ConfigureFilter(is_master);
-        // activate rx interrupt
+        // 向 HAL 登记接收入口，并开启 FIFO0 新报文通知。
         RM_ASSERT_HAL_OK(HAL_CAN_RegisterCallback(hcan, HAL_CAN_RX_FIFO0_MSG_PENDING_CB_ID,
                                                   RxFIFO0MessagePendingCallback),
                          "Cannot register CAN rx callback");
@@ -75,7 +75,7 @@ namespace bsp {
                          "Cannot activate CAN rx message pending notification");
         RM_ASSERT_HAL_OK(HAL_CAN_Start(hcan), "Cannot start CAN");
 
-        // save can instance as global pointer
+        // 保存当前 CAN 对象的 this 指针，供 HAL 回调按外设句柄查找。
         ptr_map[hcan] = this;
     }
 
@@ -84,6 +84,7 @@ namespace bsp {
 
         if (callback_count_ >= MAX_CAN_DEVICES) return -1;
 
+        // 函数指针和附加参数按同一下标成对保存；此处只登记，不执行回调。
         rx_args_[callback_count_] = args;
         rx_callbacks_[callback_count_] = callback;
         id_to_index_[std_id] = callback_count_;
@@ -99,7 +100,7 @@ namespace bsp {
 
         CAN_TxHeaderTypeDef header = {
             .StdId = id,
-            .ExtId = 0x0,  // don't care since we use standard id mode
+            .ExtId = 0x0,  // 本实现发送标准帧，因此不使用扩展帧 ID 字段
             .IDE = CAN_ID_STD,
             .RTR = CAN_RTR_DATA,
             .DLC = length,
@@ -110,7 +111,7 @@ namespace bsp {
         if (HAL_CAN_AddTxMessage(hcan_, &header, (uint8_t*)data, &mailbox) != HAL_OK)
             return -1;
 
-        // poll for can transmission to complete
+        // 轮询等待该邮箱中的发送请求结束；此循环没有超时判断。
         while (HAL_CAN_IsTxMessagePending(hcan_, mailbox));
 
         return length;
@@ -125,14 +126,14 @@ namespace bsp {
         if (it == id_to_index_.end())
             return;
         callback_id = it->second;
-        // find corresponding callback
+        // 取出成对登记的函数和参数；args 可将原来的设备 this 指针传回回调。
         if (rx_callbacks_[callback_id])
             rx_callbacks_[callback_id](data, rx_args_[callback_id]);
     }
 
     void CAN::ConfigureFilter(bool is_master) {
         CAN_FilterTypeDef CAN_FilterConfigStructure;
-        /* Configure Filter Property */
+        /* 配置掩码过滤器：掩码为 0，ID 各位均不参与匹配，报文进入 FIFO0。 */
         CAN_FilterConfigStructure.FilterIdHigh = 0x0000;
         CAN_FilterConfigStructure.FilterIdLow = 0x0000;
         CAN_FilterConfigStructure.FilterMaskIdHigh = 0x0000;
@@ -141,12 +142,12 @@ namespace bsp {
         CAN_FilterConfigStructure.FilterMode = CAN_FILTERMODE_IDMASK;
         CAN_FilterConfigStructure.FilterScale = CAN_FILTERSCALE_32BIT;
         CAN_FilterConfigStructure.FilterActivation = ENABLE;
-        CAN_FilterConfigStructure.SlaveStartFilterBank = 14;  // CAN1 and CAN2 split all 28 filters
-        /* Configure each CAN bus */
+        CAN_FilterConfigStructure.SlaveStartFilterBank = 14;  // CAN1、CAN2 分配全部 28 个过滤器组
+        /* 为对应的 CAN 外设选择过滤器组。 */
         if (is_master)
-            CAN_FilterConfigStructure.FilterBank = 0;  // Master CAN get filter 0-13
+            CAN_FilterConfigStructure.FilterBank = 0;  // CAN1 使用 0 至 13 组
         else
-            CAN_FilterConfigStructure.FilterBank = 14;  // Slave CAN get filter 14-27
+            CAN_FilterConfigStructure.FilterBank = 14;  // CAN2 使用 14 至 27 组
 
         RM_EXPECT_HAL_OK(HAL_CAN_ConfigFilter(hcan_, &CAN_FilterConfigStructure),
                          "CAN filter configuration failed.");

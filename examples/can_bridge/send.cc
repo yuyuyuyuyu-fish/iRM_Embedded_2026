@@ -31,6 +31,7 @@ static remote::SBUS* sbus = nullptr;
 void RM_RTOS_Init(void) {
   print_use_uart(&huart4);
   can = new bsp::CAN(&hcan2, false);
+  // 本端接收 0x20A、发送 0x20B；对端的收发 ID 与此互换。
   send = new bsp::CanBridge(can, 0x20A, 0x20B);
   sbus = new remote::SBUS(&huart3);
 }
@@ -40,6 +41,7 @@ void RM_RTOS_Default_Task(const void* arguments) {
 
   while (true) {
     print("VX: %f, VY: %f, VZ: %f\n", sbus->ch[6]/660.0, sbus->ch[7]/660.0, sbus->ch[8]/660.0);
+    // 每次填写一个业务标签及其值，再交给底层总线发送；此处传递归一化后的遥控通道值。
     send->cmd.id = bsp::VX;
     send->cmd.data_float = sbus->ch[6]/660.0;
     send->TransmitOutput();
@@ -56,6 +58,7 @@ void RM_RTOS_Default_Task(const void* arguments) {
     send->cmd.data_bool = sbus->ch[11]>100;
     send->TransmitOutput();
     send->cmd.id = bsp::CHASSIS_POWER;
+    // 可接入裁判系统的实时数据，当前示例使用下面的固定值。
     // send->cmd.data_float = referee->power_heat_data.chassis_power;
     send->cmd.data_float = 50;
     send->TransmitOutput();

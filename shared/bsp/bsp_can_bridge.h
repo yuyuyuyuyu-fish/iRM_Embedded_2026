@@ -20,7 +20,7 @@
 
 #pragma once
 
-// Include appropriate CAN peripheral based on board type
+// 根据开发板类型包含对应的 CAN 外设封装。
 #ifdef BOARD_HAS_FDCAN
 #include "bsp_fdcan.h"
 #else
@@ -29,15 +29,16 @@
 
 namespace bsp {
 
-// Type alias for CAN interface (use FDCAN on supported boards, CAN otherwise)
+// 统一上层使用的接口类型：支持 FDCAN 的板子选 FDCAN，其余选传统 CAN。
 #ifdef BOARD_HAS_FDCAN
 using CanInterface = FDCAN;
-// Backward compatibility - libraries can use bsp::CAN which maps to FDCAN
+// 兼容原有库的 bsp::CAN 写法；在此配置下，该名称实际指向 FDCAN 类型。
 using CAN = FDCAN;
 #else
 using CanInterface = CAN;
 #endif
 
+// 板间协议的业务标签，位于数据内容中，与 CAN 帧头中的收发 ID 不同。
 typedef enum {
   VX,
   VY,
@@ -63,8 +64,10 @@ typedef enum {
   CHASSIS_POWER_LIMIT,
 } can_bridge_cmd;
 
+// 每条消息携带一个业务标签及其数值；联合体共用存储，类型由双方的业务约定决定。
+// 本实现直接传输结构体内存，通信双方须保持布局、字节序和类型表示一致。
 typedef struct {
-  uint8_t id;
+  uint8_t id;  // 对应上面的 can_bridge_cmd 业务标签
   union {
     float data_float;
     int data_int;
@@ -75,11 +78,15 @@ typedef struct {
 
 class CanBridge {
  public:
+  // 绑定底层总线，保存本端收发 ID，并登记带有当前对象 this 指针的接收回调。
   CanBridge(bsp::CanInterface* can, uint16_t rx_id, uint16_t tx_id);
+  // 根据收到的业务标签，更新当前对象中对应的属性。
   void UpdateData(const uint8_t data[]);
+  // 将 cmd 中的一条业务消息交给底层 CAN/FDCAN 发送。
   void TransmitOutput();
 
-  bridge_data_t cmd;
+  bridge_data_t cmd;  // 单条业务消息的工作缓冲，收发处理都会使用
+  // 下列属性保存相应业务项最近一次收到的值，读取属性本身不触发通信。
   float vx = 0;
   float vy = 0;
   float relative_angle = 0;
@@ -102,11 +109,11 @@ class CanBridge {
   float arm_translate = 0;
   float chassis_power = 0;
   unsigned int chassis_power_limit = 0;
-  // each bit represents a flag correspond to specific motor e.g.(at index 0, it represents the motor 1's connection flag)
+  // 原注：用位标志表示各电机的连接状态，例如第 0 位表示电机 1 的连接状态。
  private:
-  bsp::CanInterface* can_;
-  uint16_t rx_id_;
-  uint16_t tx_id_;
+  bsp::CanInterface* can_;  // 使用的底层 CAN/FDCAN 对象
+  uint16_t rx_id_;  // 本端接收的 CAN 报文 ID
+  uint16_t tx_id_;  // 本端发送的 CAN 报文 ID
 };
 
 }  // namespace bsp

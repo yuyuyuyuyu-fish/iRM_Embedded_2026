@@ -24,6 +24,7 @@
 
 namespace bsp {
 
+// 通过注册时保存的对象指针，找到应该更新的 CanBridge 实例。
 static void bridge_callback(const uint8_t data[], void* args) {
   CanBridge* bridge = reinterpret_cast<CanBridge*>(args);
   bridge->UpdateData(data);
@@ -33,10 +34,12 @@ CanBridge::CanBridge(bsp::CanInterface* can, uint16_t rx_id, uint16_t tx_id) {
   can_ = can;
   rx_id_ = rx_id;
   tx_id_ = tx_id;
+  // 只登记函数和对象指针；收到匹配 rx_id_ 的报文时，底层才会调用回调。
   can_->RegisterRxCallback(rx_id_, bridge_callback, this);
 }
 
 void CanBridge::UpdateData(const uint8_t* data) {
+  // 恢复单条消息，再按数据内容中的业务标签更新属性。
   memcpy(&cmd, data, sizeof(bridge_data_t));
   switch (cmd.id) {
     case VX:
@@ -106,6 +109,7 @@ void CanBridge::UpdateData(const uint8_t* data) {
   }
 }
 
+// 帧头使用 tx_id_；cmd.id 是数据内容中的业务标签，一次发送一个业务项。
 void CanBridge::TransmitOutput() { can_->Transmit(tx_id_, (uint8_t*)&cmd, sizeof(bridge_data_t)); }
 
 }  // namespace bsp
